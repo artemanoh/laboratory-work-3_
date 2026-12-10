@@ -86,7 +86,7 @@ class AppleService(Reportable):
         print(f"\nЗагальна виручка сервісу: {self.revenue:.2f} грн")
 
     def save_report(self):
-        self.storage.write({
+        report = {
             "service": self.title,
             "revenue": self.revenue,
             "orders": [
@@ -96,5 +96,7 @@ class AppleService(Reportable):
                 for o in self.orders
             ],
             "parts": [{"name": p.part_name, "stock": p.stock_quantity} for p in self.parts]
-        })
+        }
+        self.storage.write(report)
         logger.info("Звіт збережено у JSON-файл")
+        return report
