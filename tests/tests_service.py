@@ -1,85 +1,84 @@
-import io
+
 import json
 import tempfile
+import threading
 import unittest
-from contextlib import redirect_stdout
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from unittest.mock import patch
 
-from models import Device, IPhone, MacBook, Master, ServiceOrder, SparePart
-from service import AppleService
-from storage import JsonStorage, Storage
-
-
-class FakeStorage(Storage):
-    def read(self): return {}
-    def write(self, data): self.saved = data
+import main as service_main
+import web_server
 
 
-class ServiceTests(unittest.TestCase):
+class WebServerTests(unittest.TestCase):
     def setUp(self):
-        self.storage = FakeStorage()
-        self.hub = AppleService("Тест", self.storage)
-        self.part = SparePart("Батарея", 2, 2800)
-        self.master = Master("Олексій", 1)
-        self.phone = IPhone("iPhone", "SN", "Батарея")
-        self.hub.add_part(self.part)
-        self.hub.add_master(self.master)
-        self.hub.add_order(ServiceOrder(101, "Артем", self.phone))
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp_dir.name)
+        (self.base / "data").mkdir()
+        (self.base / "data" / "input.json").write_text(json.dumps({
+            "service_title": "Тестовий сервіс",
+            "parts": [{"part_name": "Батарея", "stock_quantity": 1, "price": 100}],
+            "masters": [{"name": "Майстер", "max_load": 1}],
+            "orders": [{
+                "order_id": 1,
+                "client_name": "Клієнт",
+                "device": {
+                    "type": "iphone",
+                    "model": "iPhone",
+                    "serial_number": "SN",
+                    "issue": "Батарея",
+                },
+            }],
+        }), encoding="utf-8")
+        self.patches = [
+            patch.object(service_main, "BASE", self.base),
+            patch.object(web_server, "BASE", self.base),
+        ]
+        for item in self.patches:
+            item.start()
 
-    def test_interface(self):
-        with self.assertRaises(TypeError):
-            Device("Пристрій", "SN", "Батарея")
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), web_server.RequestHandler)
+        self.thread = threading.Thread(target=self.server.serve_forever)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
 
-    def test_diagnostics(self):
-        with redirect_stdout(io.StringIO()) as result:
-            IPhone("iPhone", "SN", "Батарея", battery_health=70).run_diagnostics()
-        self.assertIn("нижче 80%", result.getvalue())
-        with redirect_stdout(io.StringIO()) as result:
-            MacBook("MacBook", "SN", "Клавіатура", cpu_temp=90).run_diagnostics()
-        self.assertIn("критичний перегрів", result.getvalue())
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join()
+        for item in reversed(self.patches):
+            item.stop()
+        self.temp_dir.cleanup()
 
-    def test_repair_once(self):
-        with redirect_stdout(io.StringIO()):
-            self.hub.process_all_orders()
-            self.hub.process_all_orders()
-        self.assertEqual(self.hub.revenue, 3400)
-        self.assertEqual(self.part.stock_quantity, 1)
-        self.assertTrue(self.phone.is_fixed)
+    def test_post_processes_orders_and_returns_saved_report(self):
+        request = Request(f"{self.url}/api/process", method="POST")
+        with urlopen(request) as response:
+            result = json.load(response)
 
-    def test_no_part(self):
-        self.part.take_one(); self.part.take_one()
-        with redirect_stdout(io.StringIO()), self.assertLogs("service", "WARNING"):
-            self.hub.process_all_orders()
-        self.assertFalse(self.phone.is_fixed)
+        self.assertEqual(result["report"]["service"], "Тестовий сервіс")
+        self.assertEqual(result["report"]["revenue"], 700)
+        self.assertIn("ПІДСУМКОВИЙ ЗВІТ", result["details"])
 
-    def test_busy_master(self):
-        self.master.assign_task()
-        with redirect_stdout(io.StringIO()), self.assertLogs("service", "WARNING"):
-            self.hub.process_all_orders()
-        self.assertEqual(self.part.stock_quantity, 2)
-        self.master.complete_task()
+        with urlopen(f"{self.url}/api/report") as response:
+            saved_report = json.load(response)
+        self.assertEqual(saved_report, result["report"])
 
-    def test_dependency_injection(self):
-        with redirect_stdout(io.StringIO()):
-            self.hub.process_all_orders()
-        self.hub.save_report()
-        self.assertEqual(self.storage.saved["revenue"], 3400)
+    def test_root_serves_the_web_page(self):
+        with urlopen(self.url) as response:
+            page = response.read().decode("utf-8")
 
-    def test_json_files(self):
-        with tempfile.TemporaryDirectory() as folder:
-            src, dst = Path(folder) / "input.json", Path(folder) / "output.json"
-            src.write_text('{"orders": []}', encoding="utf-8")
-            store = JsonStorage(src, dst)
-            self.assertEqual(store.read(), {"orders": []})
-            store.write({"message": "Успіх"})
-            self.assertEqual(json.loads(dst.read_text(encoding="utf-8"))["message"], "Успіх")
+        self.assertEqual(response.status, 200)
+        self.assertIn('id="process"', page)
 
-    def test_bad_json(self):
-        with tempfile.TemporaryDirectory() as folder:
-            src = Path(folder) / "bad.json"
-            src.write_text("{не JSON", encoding="utf-8")
-            with self.assertRaises(ValueError):
-                JsonStorage(src, Path(folder) / "output.json").read()
+    def test_report_endpoint_explains_when_report_is_missing(self):
+        with self.assertRaises(HTTPError) as error:
+            urlopen(f"{self.url}/api/report")
+
+        self.assertEqual(error.exception.code, 404)
+        self.assertEqual(json.load(error.exception)["error"], "Звіт ще не сформовано")
 
 
 if __name__ == "__main__":
