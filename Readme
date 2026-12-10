@@ -1,2 +1,7 @@
 python3 main.py macOS
 py main.py Windows
+
+Вебінтерфейс для обробки замовлень:
+
+```sh
+python3 web_server.py
