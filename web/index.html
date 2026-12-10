@@ -1,0 +1,104 @@
+
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сервісний центр Apple</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #202124; }
+    button { padding: .65rem 1rem; border: 0; border-radius: 6px; background: #1769aa; color: white; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0 2rem; }
+    th, td { padding: .6rem; border-bottom: 1px solid #ddd; text-align: left; }
+    #message { min-height: 1.5em; }
+    #message.error { color: #b3261e; }
+    pre { white-space: pre-wrap; background: #f5f5f5; padding: 1rem; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Сервісний центр Apple</h1>
+  <p>Натисніть кнопку, щоб надіслати замовлення на сервер для обробки.</p>
+  <button id="process" type="button">Обробити замовлення</button>
+  <p id="message" role="status" aria-live="polite"></p>
+  <section id="result" hidden>
+    <h2 id="service"></h2>
+    <p>Виручка: <strong id="revenue"></strong> грн</p>
+    <h3>Замовлення</h3>
+    <div id="orders"></div>
+    <h3>Залишки деталей</h3>
+    <div id="parts"></div>
+    <h3>Деталі обробки</h3>
+    <pre id="details"></pre>
+  </section>
+  <script>
+    const button = document.querySelector("#process");
+    const message = document.querySelector("#message");
+    const result = document.querySelector("#result");
+
+    function renderTable(container, headers, rows) {
+      const table = document.createElement("table");
+      const head = table.createTHead().insertRow();
+      headers.forEach((header) => {
+        const cell = document.createElement("th");
+        cell.textContent = header;
+        head.append(cell);
+      });
+      const body = table.createTBody();
+      rows.forEach((row) => {
+        const line = body.insertRow();
+        row.forEach((value) => {
+          const cell = line.insertCell();
+          cell.textContent = value;
+        });
+      });
+      container.replaceChildren(table);
+    }
+
+    function renderReport(report, details = "") {
+      document.querySelector("#service").textContent = report.service;
+      document.querySelector("#revenue").textContent = report.revenue.toFixed(2);
+      renderTable(document.querySelector("#orders"), ["№", "Клієнт", "Пристрій", "Статус", "Вартість, грн"],
+        report.orders.map((order) => [order.id, order.client, order.device, order.status, order.cost.toFixed(2)]));
+      renderTable(document.querySelector("#parts"), ["Деталь", "Залишок"],
+        report.parts.map((part) => [part.name, part.stock]));
+      document.querySelector("#details").textContent = details;
+      result.hidden = false;
+    }
+
+    async function request(url, options) {
+      const response = await fetch(url, options);
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || `Помилка сервера (${response.status})`);
+      }
+      return data;
+    }
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      message.classList.remove("error");
+      message.textContent = "Обробляємо замовлення...";
+      try {
+        const data = await request("/api/process", { method: "POST" });
+        renderReport(data.report, data.details);
+        message.textContent = "Сервер обробив замовлення та повернув звіт.";
+      } catch (error) {
+        message.classList.add("error");
+        message.textContent = `Не вдалося виконати запит: ${error.message}`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    request("/api/report")
+      .then((report) => renderReport(report))
+      .catch((error) => {
+        if (!error.message.includes("ще не сформовано")) {
+          message.classList.add("error");
+          message.textContent = `Не вдалося завантажити звіт: ${error.message}`;
+        }
+      });
+  </script>
+</body>
+</html>
