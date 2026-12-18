@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="uk">
 <head>
@@ -9,6 +8,10 @@
     body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #202124; }
     button { padding: .65rem 1rem; border: 0; border-radius: 6px; background: #1769aa; color: white; cursor: pointer; }
     button:disabled { opacity: .6; cursor: wait; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; margin: 1.5rem 0; padding: 1rem; background: #f8f9fa; border-radius: 8px; }
+    form label { display: flex; flex-direction: column; font-size: .9rem; gap: .25rem; }
+    form input, form select { padding: .5rem; border: 1px solid #ccc; border-radius: 4px; font-size: .95rem; }
+    form button { align-self: end; }
     table { width: 100%; border-collapse: collapse; margin: 1rem 0 2rem; }
     th, td { padding: .6rem; border-bottom: 1px solid #ddd; text-align: left; }
     #message { min-height: 1.5em; }
@@ -18,7 +21,35 @@
 </head>
 <body>
   <h1>Сервісний центр Apple</h1>
-  <p>Натисніть кнопку, щоб надіслати замовлення на сервер для обробки.</p>
+  <p>Додайте нове замовлення або натисніть кнопку, щоб обробити поточні дані.</p>
+
+  <h2>Додати нове замовлення</h2>
+  <form id="order-form">
+    <label>Клієнт
+      <input id="client_name" required placeholder="Напр. Іван">
+    </label>
+    <label>Тип пристрою
+      <select id="device_type">
+        <option value="iphone">iPhone</option>
+        <option value="macbook">MacBook</option>
+      </select>
+    </label>
+    <label>Модель
+      <input id="model" required placeholder="iPhone 14 Pro">
+    </label>
+    <label>Серійний номер
+      <input id="serial_number" required placeholder="SN-77701">
+    </label>
+    <label>Несправність (деталь)
+      <select id="issue">
+        <option value="Заміна батареї iPhone">Заміна батареї iPhone</option>
+        <option value="Чистка та заміна клавіатури Mac">Чистка та заміна клавіатури Mac</option>
+        <option value="Заміна камери iPhone">Заміна камери iPhone</option>
+      </select>
+    </label>
+    <button id="add-order" type="submit">Додати та обробити</button>
+  </form>
+
   <button id="process" type="button">Обробити замовлення</button>
   <p id="message" role="status" aria-live="polite"></p>
   <section id="result" hidden>
@@ -88,6 +119,37 @@
         message.textContent = `Не вдалося виконати запит: ${error.message}`;
       } finally {
         button.disabled = false;
+      }
+    });
+
+    const form = document.querySelector("#order-form");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const submitBtn = document.querySelector("#add-order");
+      submitBtn.disabled = true;
+      message.classList.remove("error");
+      message.textContent = "Додаємо замовлення та обробляємо...";
+      try {
+        const payload = {
+          client_name: document.querySelector("#client_name").value,
+          type: document.querySelector("#device_type").value,
+          model: document.querySelector("#model").value,
+          serial_number: document.querySelector("#serial_number").value,
+          issue: document.querySelector("#issue").value,
+        };
+        const data = await request("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        renderReport(data.report, data.details);
+        form.reset();
+        message.textContent = "Нове замовлення додано та оброблено!";
+      } catch (error) {
+        message.classList.add("error");
+        message.textContent = `Помилка: ${error.message}`;
+      } finally {
+        submitBtn.disabled = false;
       }
     });
 
