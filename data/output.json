@@ -1,6 +1,6 @@
 {
   "service": "iStore Official Lab",
-  "revenue": 10800.0,
+  "revenue": 7400.0,
   "orders": [
     {
       "id": 101,
@@ -22,26 +22,12 @@
       "device": "iPhone 13 Pro",
       "status": "Очікує",
       "cost": 0.0
-    },
-    {
-      "id": 104,
-      "client": "іапука",
-      "device": "амука",
-      "status": "Очікує",
-      "cost": 0.0
-    },
-    {
-      "id": 105,
-      "client": "Артем",
-      "device": "айфон 15",
-      "status": "Відремонтовано",
-      "cost": 3400.0
     }
   ],
   "parts": [
     {
       "name": "Заміна батареї iPhone",
-      "stock": 0
+      "stock": 1
     },
     {
       "name": "Чистка та заміна клавіатури Mac",
